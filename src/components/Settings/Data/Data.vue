@@ -7,7 +7,11 @@ import Dialog from '~/components/Dialog.vue'
 import Radio from '~/components/Radio.vue'
 import { useSettingsCloudSyncPreference } from '~/composables/useSettingsCloudSyncPreference'
 import { sendMessage } from '~/utils/messaging'
-import type { SettingsCloudSyncEnableResponse, SettingsCloudSyncStatus } from '~/utils/settingsCloudSyncProtocol'
+import { supportsBrowserSettingsSync } from '~/utils/safariRuntime'
+import type {
+  SettingsCloudSyncEnableResponse,
+  SettingsCloudSyncStatus,
+} from '~/utils/settingsCloudSyncProtocol'
 import {
   SETTINGS_CLOUD_SYNC_ENABLE_MESSAGE,
   SETTINGS_CLOUD_SYNC_STATUS_MESSAGE,
@@ -18,7 +22,10 @@ import SettingsItemGroup from '../components/SettingsItemGroup.vue'
 import SettingsSectionHeading from '../components/SettingsSectionHeading.vue'
 import Maintenance from './Maintenance.vue'
 
-const settingsCloudSyncPreference = useSettingsCloudSyncPreference()
+const showSettingsCloudSync = supportsBrowserSettingsSync()
+const settingsCloudSyncPreference = showSettingsCloudSync
+  ? useSettingsCloudSyncPreference()
+  : ref(false)
 const showSyncConflictDialog = ref(false)
 const isSyncToggling = ref(false)
 // The switch stays visually checked while the direction dialog is open because
@@ -44,27 +51,26 @@ function handleSyncToggle(value: boolean) {
 async function sendEnableSettingsCloudSyncRequest(mode: 'auto' | 'pull' | 'push') {
   // The background runs the first coordination inline and reports the outcome;
   // the switch state mirrors back through storage.onChanged only on success.
-  const response = await sendMessage<{ mode: 'auto' | 'pull' | 'push' }, SettingsCloudSyncEnableResponse>(
-    SETTINGS_CLOUD_SYNC_ENABLE_MESSAGE,
-    { mode },
-  )
-  if (!response)
-    throw new Error('Missing settings cloud sync bootstrap response')
+  const response = await sendMessage<
+    { mode: 'auto' | 'pull' | 'push' },
+    SettingsCloudSyncEnableResponse
+  >(SETTINGS_CLOUD_SYNC_ENABLE_MESSAGE, { mode })
+  if (!response) throw new Error('Missing settings cloud sync bootstrap response')
   if (!response.ok && response.reason === 'initialization-failed')
     throw new Error('Settings cloud sync bootstrap failed')
   return response.ok
 }
 
 async function requestEnableSettingsCloudSync() {
-  if (isSyncToggling.value)
-    return
+  if (isSyncToggling.value) return
 
   isSyncToggling.value = true
   let failedPhase: 'status' | 'enable' = 'status'
   try {
-    const status = await sendMessage<undefined, SettingsCloudSyncStatus>(SETTINGS_CLOUD_SYNC_STATUS_MESSAGE)
-    if (!status)
-      throw new Error('Missing cloud sync status response')
+    const status = await sendMessage<undefined, SettingsCloudSyncStatus>(
+      SETTINGS_CLOUD_SYNC_STATUS_MESSAGE,
+    )
+    if (!status) throw new Error('Missing cloud sync status response')
 
     if (status.state === 'compatible') {
       // Cloud already holds a snapshot: let the user pick which side takes
@@ -82,19 +88,21 @@ async function requestEnableSettingsCloudSync() {
     }
 
     failedPhase = 'enable'
-    if (!await sendEnableSettingsCloudSyncRequest('auto')) {
+    if (!(await sendEnableSettingsCloudSyncRequest('auto'))) {
       revertSyncSwitch()
       toast.error(t('settings.sync_cloud_incompatible'))
     }
-  }
-  catch (error) {
+  } catch (error) {
     console.error(error)
     revertSyncSwitch()
-    toast.error(t(failedPhase === 'status'
-      ? 'settings.sync_cloud_status_failed'
-      : 'settings.sync_cloud_enable_failed'))
-  }
-  finally {
+    toast.error(
+      t(
+        failedPhase === 'status'
+          ? 'settings.sync_cloud_status_failed'
+          : 'settings.sync_cloud_enable_failed',
+      ),
+    )
+  } finally {
     isSyncToggling.value = false
   }
 }
@@ -103,25 +111,22 @@ async function enableSyncWithMode(mode: 'pull' | 'push') {
   pendingEnableChoice.value = true
   showSyncConflictDialog.value = false
   try {
-    if (!await sendEnableSettingsCloudSyncRequest(mode)) {
+    if (!(await sendEnableSettingsCloudSyncRequest(mode))) {
       revertSyncSwitch()
       toast.error(t('settings.sync_cloud_incompatible'))
     }
-  }
-  catch (error) {
+  } catch (error) {
     console.error(error)
     revertSyncSwitch()
     toast.error(t('settings.sync_cloud_enable_failed'))
-  }
-  finally {
+  } finally {
     pendingEnableChoice.value = false
   }
 }
 
 function handleSyncDialogClose() {
   showSyncConflictDialog.value = false
-  if (!pendingEnableChoice.value && settingsCloudSyncPreference.value !== true)
-    revertSyncSwitch()
+  if (!pendingEnableChoice.value && settingsCloudSyncPreference.value !== true) revertSyncSwitch()
 }
 </script>
 
@@ -133,7 +138,7 @@ function handleSyncDialogClose() {
       icon="i-mingcute:save-2-fill"
     />
 
-    <SettingsItemGroup :title="$t('settings.group_settings_sync')">
+    <SettingsItemGroup v-if="showSettingsCloudSync" :title="$t('settings.group_settings_sync')">
       <SettingsItem
         :title="$t('settings.enable_settings_sync')"
         :desc="$t('settings.enable_settings_sync_desc')"
