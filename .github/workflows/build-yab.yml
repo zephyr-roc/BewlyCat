@@ -38,23 +38,7 @@ jobs:
         env:
           UPSTREAM_REF: ${{ inputs.upstream_ref || 'main' }}
           SAFARI_REF: ${{ inputs.safari_ref || 'safari' }}
-        run: |
-          git config user.name "Yab build"
-          git config user.email "ci@localhost"
-          revisions=("${GITHUB_SHA:0:12}")
-          merge_source() {
-            local repo=$1 ref=$2 sha
-            git check-ref-format "refs/build-input/$ref"
-            git fetch --no-tags -- "https://github.com/$repo.git" "$ref"
-            sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
-            git merge --no-edit "$sha"
-            revisions+=("${sha:0:12}")
-            printf -- '- [%s @ %s](https://github.com/%s/commit/%s)\n' "$repo" "${sha:0:7}" "$repo" "$sha" >> "$GITHUB_STEP_SUMMARY"
-          }
-          printf -- '- [%s @ %s](%s/%s/commit/%s)\n' "$GITHUB_REPOSITORY" "${GITHUB_SHA:0:7}" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          merge_source keleus/BewlyCat "$UPSTREAM_REF"
-          merge_source shiinayane/BewlyCat-Safari "$SAFARI_REF"
-          printf 'zip=BewlyCat-Yab-%s-%s-%s-%s.zip\n' "$(jq -r .version package.json)" "${revisions[@]}" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/integrate-yab.sh
 
       - name: Find a published ZIP for these revisions
         if: github.event_name == 'schedule'
